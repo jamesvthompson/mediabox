@@ -1,0 +1,11 @@
+# CI only: an intentionally unreachable OpenVPN endpoint; no PIA credentials used.
+services:
+  gluetun:
+    container_name: mediabox-gluetun-ci
+    environment:
+      VPN_SERVICE_PROVIDER: custom
+      OPENVPN_CUSTOM_CONFIG: /gluetun/ci.ovpn
+      SERVER_REGIONS: ""
+      VPN_PORT_FORWARDING: "off"
+  deluge:
+    container_name: mediabox-deluge-ci

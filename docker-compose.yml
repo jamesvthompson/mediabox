@@ -51,41 +51,84 @@ services:
         - '/etc/localtime:/etc/localtime:ro'
 
   # ----------------------------------------
-  # DELUGEVPN
+  # GLUETUN + DELUGE: one shared, protected network namespace
   # ----------------------------------------
-  arch-delugevpn:
-    image: binhex/arch-delugevpn
+  gluetun:
+    image: ${GLUETUN_IMAGE:-qmcgaw/gluetun:v3}
+    container_name: gluetun
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    sysctls:
+      net.ipv6.conf.all.disable_ipv6: "1"
+      net.ipv6.conf.default.disable_ipv6: "1"
+    environment:
+      VPN_SERVICE_PROVIDER: private internet access
+      VPN_TYPE: openvpn
+      OPENVPN_USER: ${PIAUNAME:?Set PIAUNAME in .env}
+      OPENVPN_PASSWORD: ${PIAPASS:?Set PIAPASS in .env}
+      SERVER_REGIONS: ${PIA_REGION:-CA Toronto}
+      PORT_FORWARD_ONLY: "true"
+      VPN_PORT_FORWARDING: "on"
+      VPN_PORT_FORWARDING_STATUS_FILE: /gluetun/forwarded_port
+      FIREWALL: "on"
+      FIREWALL_INPUT_PORTS: "8112,58846"
+      # Deliberately NO FIREWALL_OUTBOUND_SUBNETS: no LAN/private torrent bypass.
+      HEALTH_SERVER_ADDRESS: 127.0.0.1:9999
+      HEALTH_RESTART_VPN: "on"
+      TZ: ${TZ:-Etc/UTC}
+    ports:
+      - '${IP_ADDRESS:?Set your LAN IP}:8112:8112/tcp'
+      - '${IP_ADDRESS:?Set your LAN IP}:58846:58846/tcp'
+    volumes:
+      - ./gluetun:/gluetun
+    labels:
+      # Recreate this pair together using scripts/vpn-stack.sh update.
+      com.centurylinklabs.watchtower.enable: "false"
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  deluge:
+    image: ${DELUGE_IMAGE:-lscr.io/linuxserver/deluge:latest}
     container_name: delugevpn
     restart: unless-stopped
-    network_mode: "bridge"
-    ports:
-        - '${IP_ADDRESS}:8112:8112'
-        - '${IP_ADDRESS}:8118:8118'
-        - '${IP_ADDRESS}:58846:58846'
-        - '${IP_ADDRESS}:58946:58946'
-    cap_add:
-        - NET_ADMIN
+    # No ports, networks, DNS options or NET_ADMIN on this container.
+    network_mode: service:gluetun
+    depends_on:
+      gluetun:
+        condition: service_healthy
+        restart: true
+    cap_drop:
+      - NET_ADMIN
+      - NET_RAW
+    entrypoint: ["/lsiopy/bin/python3", "/opt/vpn-guard/deluge_entrypoint.py"]
     environment:
-        - VPN_ENABLED=yes
-        - VPN_USER=${PIAUNAME}
-        - VPN_PASS=${PIAPASS}
-        - VPN_REMOTE=${VPN_REMOTE}
-        - VPN_PORT=1198
-        - VPN_PROTOCOL=udp
-        - VPN_DEVICE_TYPE=tun
-        - VPN_PROV=pia
-        - STRONG_CERTS=no
-        - ENABLE_PRIVOXY=yes
-        - STRICT_PORT_FORWARD=yes
-        - LAN_NETWORK=${CIDR_ADDRESS}
-        - NAME_SERVERS=84.200.69.80,37.235.1.174,1.1.1.1,37.235.1.177,84.200.70.40,1.0.0.1
-        - DEBUG=false
-        - PUID=${PUID}
-        - PGID=${PGID}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Etc/UTC}
+      DELUGE_LOGLEVEL: info
     volumes:
-        - '${DLDIR}:/data'
-        - './delugevpn/config:/config'
-        - '/etc/localtime:/etc/localtime:ro'
+      # Keep Binhex's config and /data paths so torrent state is migratable.
+      - ./delugevpn/config:/config
+      - '${DLDIR:?Set downloads directory}:/data'
+      - '${DLDIR:?Set downloads directory}:/downloads'
+      - ./gluetun:/gluetun-state:ro
+      - ./scripts:/opt/vpn-guard:ro
+      - ./scripts/custom-services:/custom-services.d:ro
+      - ./scripts/resolv.conf:/etc/resolv.conf:ro
+      - /etc/localtime:/etc/localtime:ro
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
 
   # ----------------------------------------
   # DOZZLE
@@ -721,4 +764,5 @@ services:
         - TZ=${TZ}
     volumes:
         - '/var/run/docker.sock:/var/run/docker.sock'
+
 

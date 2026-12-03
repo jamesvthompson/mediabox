@@ -1,0 +1,28 @@
+name: VPN safety checks
+on:
+  push:
+    branches: [gluetun-deluge-killswitch]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Unit tests and shell syntax
+        run: |
+          python3 -m unittest discover -s tests -v
+          bash -n mediabox.sh change_vpn.sh scripts/vpn-stack.sh tests/offline-vpn.sh
+          bash -n scripts/custom-services/vpn-guard/run
+      - name: Validate rendered Compose security boundaries
+        run: |
+          cp .env.example .env
+          docker compose config --format json > /tmp/mediabox-compose.json
+          COMPOSE_MODEL=/tmp/mediabox-compose.json python3 -m unittest discover -s tests -v
+      - name: Exercise offline VPN and stopped-container behavior
+        run: bash tests/offline-vpn.sh
