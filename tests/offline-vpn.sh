@@ -7,6 +7,11 @@ export COMPOSE_PROJECT_NAME=mediabox-vpn-ci
 export IP_ADDRESS=127.0.0.1
 compose=(docker compose -f docker-compose.yml -f tests/compose.offline-vpn.yml)
 cleanup() {
+    result=$?
+    if [[ $result -ne 0 ]]; then
+        "${compose[@]}" logs --tail 100 gluetun || true
+        docker logs --tail 40 mediabox-vpn-gate-ci || true
+    fi
     docker rm -f mediabox-vpn-gate-ci >/dev/null 2>&1 || true
     "${compose[@]}" down --remove-orphans >/dev/null 2>&1 || true
 }

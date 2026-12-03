@@ -7,5 +7,7 @@ services:
       OPENVPN_CUSTOM_CONFIG: /gluetun/ci.ovpn
       SERVER_REGIONS: ""
       VPN_PORT_FORWARDING: "off"
+      PORT_FORWARD_ONLY: "false"
+      HEALTH_RESTART_VPN: "off"
   deluge:
     container_name: mediabox-deluge-ci
